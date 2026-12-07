@@ -227,7 +227,23 @@ def new_windows(before: set[tuple[str, int]], seconds: float = 8) -> list[tuple[
     return found
 
 
+def alert_words() -> str:
+    """What the two processes macOS shows its questions in say, read the short way."""
+    said = []
+    for name in ("UserNotificationCenter", "universalAccessAuthWarn", "CoreServicesUIAgent", "SecurityAgent"):
+        got = osa(
+            f'tell application "System Events" to if exists process "{name}" then tell process "{name}" '
+            "to get {name, (name of every window), (value of every static text of every window), "
+            "(name of every button of every window)}",
+            15,
+        ).strip()
+        if got and "ERROR" not in got and got != "TIMEOUT":
+            said.append(got)
+    return " ## ".join(said)
+
+
 def show(found: list[tuple[str, int, str]]) -> None:
+    say(f"    on the screen: {alert_words()[:700]}")
     for owner, pid, words in found:
         say(f"    a window of {owner} ({pid}):")
         for line in words.splitlines()[:14]:
@@ -235,6 +251,15 @@ def show(found: list[tuple[str, int, str]]) -> None:
 
 
 def press(found: list[tuple[str, int, str]], *buttons: str) -> None:
+    for name in ("UserNotificationCenter", "universalAccessAuthWarn"):
+        for button in buttons:
+            got = osa(
+                f'tell application "System Events" to tell process "{name}" to click button "{button}" of window 1',
+                10,
+            )
+            if "ERROR" not in got and got != "TIMEOUT":
+                say(f"    pressed {button!r} in {name}")
+                return
     for owner, pid, _words in found:
         for button in buttons:
             pressed = osa(CLICK.format(pid=pid, button=button), 20).strip()
@@ -290,14 +315,23 @@ def main() -> None:
     )
     (WORK / "child.py").write_text(CHILD)
     program = PROBE / "Contents" / "MacOS" / "Probe"
-    program.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{WORK / "child.py"}" "{OUT}"\n')
-    program.chmod(0o755)
+    (WORK / "launcher.c").write_text(
+        '#include <spawn.h>\n#include <sys/wait.h>\n#include <unistd.h>\nextern char **environ;\n'
+        "int main(void) {\n"
+        f'    char *argv[] = {{"{sys.executable}", "{WORK / "child.py"}", "{OUT}", NULL}};\n'
+        "    pid_t pid;\n"
+        f'    if (posix_spawn(&pid, "{sys.executable}", NULL, NULL, argv, environ) != 0) return 1;\n'
+        "    int status;\n    waitpid(pid, &status, 0);\n    return 0;\n}\n"
+    )
+    built = run(["/usr/bin/cc", "-o", str(program), str(WORK / "launcher.c")])
+    say(f"  cc: {built.returncode} {built.stderr.strip()[:300]}")
     say("  codesign: " + run(["/usr/bin/codesign", "-s", "-", str(PROBE)]).stderr.strip())
     for name in ("stale.log", "fresh.log", "asks.log", "cmd"):
         (OUT / name).unlink(missing_ok=True)
     run(["/usr/bin/open", str(PROBE)])
-    time.sleep(6)
+    time.sleep(12)
     say(f"  before anything: stale {tail('stale.log')} | fresh {tail('fresh.log')}")
+    say("  the app's processes: " + run(["/bin/ps", "-axo", "pid=,ppid=,comm="]).stdout.count("child.py").__str__())
 
     say("\n  -- macOS's question for controlling the computer")
     before = owners()
@@ -310,10 +344,15 @@ def main() -> None:
 
     say("\n  -- the permission is given (Accessibility)")
     grant(SYSTEM_DB, "kTCCServiceAccessibility", BUNDLE)
-    time.sleep(6)
-    say(f"  6 s after: stale {tail('stale.log')} | fresh {tail('fresh.log')}")
-    time.sleep(10)
-    say(f"  16 s after: stale {tail('stale.log')} | fresh {tail('fresh.log')}")
+    time.sleep(8)
+    say(f"  8 s after: stale {tail('stale.log')} | fresh {tail('fresh.log')}")
+    if '"ax": true' not in tail("fresh.log", 2):
+        say("  (the privacy service is started again, so that it reads its database)")
+        run(["/usr/bin/sudo", "/usr/bin/killall", "tccd"])
+        time.sleep(8)
+        say(f"  8 s after that: stale {tail('stale.log')} | fresh {tail('fresh.log')}")
+    time.sleep(20)
+    say(f"  28 s after: stale {tail('stale.log')} | fresh {tail('fresh.log')}")
 
     say("\n  -- macOS's question for recording the screen")
     before = owners()
@@ -327,8 +366,18 @@ def main() -> None:
     grant(SYSTEM_DB, "kTCCServiceScreenCapture", BUNDLE)
     time.sleep(8)
     say(f"  8 s after: stale {tail('stale.log')} | fresh {tail('fresh.log')}")
-    time.sleep(8)
-    say(f"  16 s after: stale {tail('stale.log')} | fresh {tail('fresh.log')}")
+    if '"sr": true' not in tail("fresh.log", 2):
+        say("  (the privacy service is started again, so that it reads its database)")
+        run(["/usr/bin/sudo", "/usr/bin/killall", "tccd"])
+        time.sleep(8)
+        say(f"  8 s after that: stale {tail('stale.log')} | fresh {tail('fresh.log')}")
+    time.sleep(20)
+    say(f"  28 s after: stale {tail('stale.log')} | fresh {tail('fresh.log')}")
+    say("  -- the permission is taken back (Accessibility)")
+    run(["/usr/bin/sudo", "/usr/bin/sqlite3", SYSTEM_DB, f"delete from access where client = '{BUNDLE}' and service = 'kTCCServiceAccessibility'"])
+    run(["/usr/bin/sudo", "/usr/bin/killall", "tccd"])
+    time.sleep(10)
+    say(f"  10 s after: stale {tail('stale.log')} | fresh {tail('fresh.log')}")
 
     say("\n======== 3. macOS's questions for folders and for scripts")
     before = owners()
