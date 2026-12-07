@@ -95,6 +95,14 @@ jobs:
       - name: Install test dependencies
         run: python -m pip install pytest pytest-asyncio pytest-mock hatchling
 
+      - name: Probe the windows (scratch)
+        if: runner.os == 'macOS'
+        run: |
+          sw_vers -productVersion
+          python ../.github/scratch/windows_probe.py "an empty desktop"
+          open -a TextEdit; sleep 4
+          python ../.github/scratch/windows_probe.py "with TextEdit open"
+
       - name: Run pytest
         run: python -m pytest tests/ -q --ignore=tests/test_release_workflow.py
 
