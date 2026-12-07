@@ -640,6 +640,40 @@ async def test_a_window_that_cant_be_read_is_not_the_end_of_the_proof() -> None:
     assert found["took_a_picture"] is True, "the picture is taken all the same"
 
 
+async def test_with_no_window_on_the_screen_one_that_is_off_it_is_read() -> None:
+    """A desktop with every window minimized lists nothing as on the
+    screen (the build machine's bare desktop showed this). A window that
+    is not on the screen is read the same way, so the driver is asked for
+    those before the proof gives up."""
+
+    class _NothingOnScreen(_Driver):
+        async def call_tool(self, name: str, arguments: dict[str, Any], **how: Any) -> Any:
+            if name == "list_windows" and arguments.get("on_screen_only"):
+                self.asked.append((name, arguments))
+                return _windows()
+            return await super().call_tool(name, arguments, **how)
+
+    driver = _NothingOnScreen()
+    found = await macos_grants._through_the_driver(None, driver)
+    assert [arguments for name, arguments in driver.asked if name == "list_windows"] == [
+        {"on_screen_only": True},
+        {"on_screen_only": False},
+    ]
+    assert found["read_a_window"] is True
+
+    # With something on the screen, the driver is asked once.
+    driver = _Driver()
+    await macos_grants._through_the_driver(None, driver)
+    assert [arguments for name, arguments in driver.asked if name == "list_windows"] == [
+        {"on_screen_only": True}
+    ]
+
+    # And where there is no window anywhere, nothing was read.
+    nowhere = _Driver(list_windows=_windows())
+    found = await macos_grants._through_the_driver(None, nowhere)
+    assert found["read_a_window"] is False and found["took_a_picture"] is True
+
+
 async def test_a_window_that_gives_nothing_in_time_ends_the_reading() -> None:
     """The driver is stopped for a call that overran: no other window is
     asked of it, and the proof goes on to the picture."""
@@ -688,9 +722,16 @@ async def test_a_proof_goes_over_the_bridge_the_daemon_uses(
     monkeypatch.setenv("FAKE_CUA_PERMISSIONS", json.dumps({"accessibility": True}))
     found = await macos_grants._through_the_driver(None, fake_bridge(platform="darwin"))
     assert (found["accessibility"], found["screen_recording"]) == (True, False)
-    # The fake lists no window: allowed, and nothing was read.
+    # The fake lists no window, on the screen or off it: allowed, and
+    # nothing was read.
     assert (found["read_a_window"], found["took_a_picture"]) == (False, None)
-    assert [record["tool"] for record in records(fake_log, "call")] == [
+    calls = records(fake_log, "call")
+    assert [record["tool"] for record in calls] == [
         "check_permissions",
         "list_windows",
+        "list_windows",
+    ]
+    assert [record["arguments"] for record in calls[1:]] == [
+        {"on_screen_only": True},
+        {"on_screen_only": False},
     ]

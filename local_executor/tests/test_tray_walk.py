@@ -487,6 +487,35 @@ def test_a_question_nobody_answered_is_asked_again(tmp_path: Path) -> None:
     assert a.rows()[Need.SCRIPTS].done == step.ALLOWED and a.macos.made("ask-scripts") == 2
 
 
+def test_the_window_stands_aside_once_a_rows_button_was_pressed(tmp_path: Path) -> None:
+    """System Settings, and macOS's own question, come up in the middle of
+    the screen, where the window is, and the window stays in front of
+    other apps' windows. From the first press of a row's button it stands
+    at the screen's edge, until it is closed."""
+    a = _A(tmp_path)
+    a.tick()
+    shown = a.window
+    assert shown is not None and shown.aside is False
+
+    a.walk.pressed(Need.CONTROL.value)
+    a.walk.tick(connected())
+    shown = a.window
+    assert shown is not None and shown.aside is True
+    a.tick()
+    assert a.window is not None and a.window.aside is True
+
+    # Closed and brought back, it is in the middle again.
+    a.walk.pressed(model.NOT_NOW)
+    a.walk.want()
+    a.tick()
+    shown = a.window
+    assert shown is not None and shown.step is not None and shown.aside is False
+    # A button under the rows moves nothing.
+    a.walk.pressed(step.DONE)
+    a.walk.tick(connected())
+    assert a.window is not None and a.window.aside is False
+
+
 def test_a_row_names_the_switch_as_this_macs_settings_do(tmp_path: Path) -> None:
     macos = _Macos()
     macos.version = (27, 1)

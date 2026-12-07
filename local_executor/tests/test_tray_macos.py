@@ -3881,6 +3881,33 @@ def test_the_first_window_stays_up_and_becomes_the_step() -> None:
 
 
 @on_a_mac
+def test_the_window_stands_aside_once_and_stays_where_a_person_puts_it() -> None:
+    appkit = pytest.importorskip("AppKit")
+    shell = _a_shell_that_draws()
+    shell.walk(Shown(step=PART_WAY), lambda _name: None)
+    window = shell._walk_window
+    try:
+        screen = window.screen() or appkit.NSScreen.mainScreen()
+        left = screen.visibleFrame().origin.x + macos.ASIDE_POINTS
+        in_the_middle = window.frame()
+        assert in_the_middle.origin.x > left
+
+        shell.walk(Shown(step=PART_WAY, aside=True), lambda _name: None)
+        aside = window.frame()
+        assert abs(aside.origin.x - left) < 1
+        assert abs(aside.origin.y - in_the_middle.origin.y) < 1
+        assert aside.size.width == in_the_middle.size.width
+
+        # Moved back by a person, it is not moved again.
+        window.setFrameOrigin_((in_the_middle.origin.x, in_the_middle.origin.y))
+        shell.walk(Shown(step=ALL_DONE, aside=True), lambda _name: None)
+        assert abs(window.frame().origin.x - in_the_middle.origin.x) < 1
+    finally:
+        shell.walk(None, lambda _name: None)
+    assert shell._walk_aside is False
+
+
+@on_a_mac
 def test_a_button_that_does_not_go_on_closes_the_first_window_as_before() -> None:
     pytest.importorskip("AppKit")
     shell = _a_shell_that_draws()

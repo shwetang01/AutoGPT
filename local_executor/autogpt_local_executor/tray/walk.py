@@ -87,6 +87,10 @@ class Shown:
     step: step.Step | None = None
     picture: bytes | None = None
     asked: Asked | None = None
+    # Whether the window stands aside, at the screen's edge: once a row's
+    # button was pressed, since System Settings and macOS's own question
+    # come up in the middle of the screen, where the window was.
+    aside: bool = False
 
 
 class Walk:
@@ -153,6 +157,8 @@ class Walk:
         self._ended = False
         # When a person last did something at the window.
         self._touched: float | None = None
+        # Whether a row's button was pressed since the window came up.
+        self._aside = False
 
     # ── What the tray asks ───────────────────────────────────────────────
 
@@ -311,7 +317,8 @@ class Walk:
             self._first = None
             self._keep(replace(self.kept, up=True))
         held = self._step()
-        self._draw(Shown(step=held, picture=self._picture if held.proof else None))
+        picture = self._picture if held.proof else None
+        self._draw(Shown(step=held, picture=picture, aside=self._aside))
 
     def pressed(self, name: str) -> None:
         """A button of the window was pressed: a row's, by the row's need,
@@ -398,6 +405,7 @@ class Walk:
         where `up` says so, keep whether it comes back by itself."""
         self.up = False
         self._proved_to_open = False
+        self._aside = False
         if self._drawn is not None:
             self._drawn = None
             if drawn:
@@ -425,6 +433,8 @@ class Walk:
 
     def _row(self, row: step.Row) -> None:
         need = row.need
+        if row.button:
+            self._aside = True
         if row.button == step.OPEN_SETTINGS:
             self._in_a_thread(lambda: self._open(need))
         elif row.button == step.ASK_NOW and need not in self._asking:
