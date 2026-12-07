@@ -3632,6 +3632,10 @@ def test_the_checks_stand_in_answers_a_look_as_the_app_reads_one(
     assert macos_grants.read_answer(nothing.stdout) == macos_grants.Looked(
         accessibility=False, screen_recording=False
     )
+    # A proof of what macOS does not allow has read no window.
+    assert macos_grants.read_answer(look("prove").stdout) == macos_grants.Looked(
+        accessibility=False, screen_recording=False
+    )
     picture = _a_png()
     looks.say(picture, accessibility=True, screen_recording=True, folders=True)
     assert macos_grants.read_answer(look("grants", "folders").stdout) == macos_grants.Looked(
@@ -3650,7 +3654,7 @@ def test_the_checks_stand_in_answers_a_look_as_the_app_reads_one(
     assert macos_grants.read_answer(look("ask-folders").stdout) == macos_grants.Looked(
         folders=False
     )
-    assert (looks.asked("grants"), looks.asked("prove"), looks.asked("ask-folders")) == (2, 1, 2)
+    assert (looks.asked("grants"), looks.asked("prove"), looks.asked("ask-folders")) == (2, 2, 2)
     assert looks.asked("ask-scripts") == 0
 
     # With the app's real program beside it, and the check's word, a look

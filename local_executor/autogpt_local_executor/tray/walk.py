@@ -62,8 +62,6 @@ SIGNED_IN_SAID_SECONDS = 30.0
 # puts no version in place unasked. A window nobody is at holds nothing
 # back: it comes back by itself after the app starts again.
 ATTENDED_SECONDS = 10 * 60.0
-# How often, at most, the connection is asked to look again.
-NUDGE_SECONDS = 10.0
 # The file the app keeps what it remembers of the step in (step.Kept).
 KEPT = "step.json"
 # The connection's words for a permission of macOS's that is missing.
@@ -148,7 +146,6 @@ class Walk:
         # The connection's word about computer use at the last look.
         self._said_at_look: object = self
         self._asking: set[Need] = set()
-        self._nudged_at: float | None = None
         # What looks and asks found, for the next tick to take up.
         self._came = threading.Lock()
         self._results: list[Callable[[], None]] = []
@@ -590,10 +587,6 @@ class Walk:
         going without: the chat a person opens next is then given it."""
         if not allowed or self._said_at_look not in NOT_ALLOWED:
             return
-        now = self._monotonic()
-        if self._nudged_at is not None and now - self._nudged_at < NUDGE_SECONDS:
-            return
-        self._nudged_at = now
         try:
             local_state.ask_to_look_again(self._where)
         except OSError as exc:

@@ -226,8 +226,12 @@ async def test_the_daemons_look_that_takes_too_long_is_ended_and_not_left_runnin
         f"pathlib.Path({str(began)!r}).write_text(str(os.getpid()))\n"
         "time.sleep(600)\n",
     )
+    # Within its own time, and not when the look would have ended: the
+    # wait around it is only so that a look left running fails here, and
+    # not ten minutes on.
     with pytest.raises(TimeoutError):
-        await _look_within(3)
+        async with asyncio.timeout(30):
+            await _look_within(3)
     pid = int(began.read_text(encoding="ascii"))
     for _ in range(100):
         if not Path(f"/proc/{pid}").exists() or sys.platform != "linux":
@@ -583,9 +587,20 @@ async def test_a_proof_tries_only_what_macos_allows() -> None:
         # The driver refused to list them, or to read the one in front.
         ({"list_windows": {"isError": True, "content": []}}, False, True),
         ({"get_window_state": {"isError": True, "content": []}}, False, True),
-        # No picture came back, or the driver refused it.
+        # No picture came back, or the driver refused it, whatever else
+        # its refusal holds.
         ({"get_desktop_state": {"content": [{"type": "text", "text": "none"}]}}, True, False),
         ({"get_desktop_state": {"isError": True, "content": []}}, True, False),
+        (
+            {
+                "get_desktop_state": {
+                    "isError": True,
+                    "content": [{"type": "image", "data": "aGVsbG8="}],
+                }
+            },
+            True,
+            False,
+        ),
     ],
 )
 async def test_what_the_driver_was_allowed_and_could_not_do_is_not_working(
