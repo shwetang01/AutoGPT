@@ -392,7 +392,9 @@ def _scripts_may(run: Any = subprocess.run) -> bool | None:
 def front_window(listed: dict[str, Any]) -> dict[str, Any] | None:
     """The window in front, of those `list_windows` gave: the one highest
     in the stack among ordinary windows (layer 0), by the driver's own
-    count. None where it listed none it could place."""
+    count. On a desktop with no ordinary window open, the highest of the
+    others: the app's own window, which floats above them, or the menu
+    bar. None where it listed none it could place."""
     structured = listed.get("structuredContent")
     windows = structured.get("windows") if isinstance(structured, dict) else None
     placed = [
@@ -402,9 +404,9 @@ def front_window(listed: dict[str, Any]) -> dict[str, Any] | None:
         and isinstance(window.get("pid"), int)
         and isinstance(window.get("window_id"), int)
         and isinstance(window.get("z_index"), int)
-        and window.get("layer", 0) == 0
     ]
-    return max(placed, key=lambda window: window["z_index"], default=None)
+    ordinary = [window for window in placed if window.get("layer", 0) == 0]
+    return max(ordinary or placed, key=lambda window: window["z_index"], default=None)
 
 
 def picture_in(result: dict[str, Any]) -> str | None:

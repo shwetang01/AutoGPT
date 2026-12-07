@@ -228,7 +228,7 @@ async def test_the_daemons_look_that_takes_too_long_is_ended_and_not_left_runnin
     )
     with pytest.raises(TimeoutError):
         await _look_within(3)
-    pid = int(began.read_text())
+    pid = int(began.read_text(encoding="ascii"))
     for _ in range(100):
         if not Path(f"/proc/{pid}").exists() or sys.platform != "linux":
             break
@@ -454,7 +454,12 @@ def test_the_front_window_is_the_highest_ordinary_one() -> None:
     menu_bar = {"pid": 12, "window_id": 3, "z_index": 40, "layer": 25, "title": "Menubar"}
     unplaced = {"pid": 13, "window_id": 4, "layer": 0, "title": "no z_index"}
     assert macos_grants.front_window(_windows(behind, menu_bar, front, unplaced)) == front
-    assert macos_grants.front_window(_windows(menu_bar)) is None
+    # With no ordinary window open there is still something to read: the
+    # app's own window, which floats above the others, or the menu bar.
+    floating = {"pid": 14, "window_id": 5, "z_index": 12, "layer": 3, "title": "AutoGPT"}
+    assert macos_grants.front_window(_windows(floating, menu_bar)) == menu_bar
+    assert macos_grants.front_window(_windows(floating, unplaced)) == floating
+    assert macos_grants.front_window(_windows(unplaced)) is None
     for nothing in ({}, {"structuredContent": None}, {"structuredContent": {"windows": "none"}}):
         assert macos_grants.front_window(nothing) is None
 
