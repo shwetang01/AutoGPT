@@ -124,18 +124,21 @@ class _A:
     def again(self, **more: Any) -> Walk:
         """The app, started again: what it remembers is what it kept."""
         self.windows.clear()
+        options: dict[str, Any] = {
+            "look": self.macos.look,
+            "open_settings": self.macos.open_settings,
+            "version": lambda: self.macos.version,
+            "monotonic": lambda: self.now,
+            # At once: what a look found is there for the next tick.
+            "in_a_thread": lambda work: work(),
+            **more,
+        }
         self.walk = Walk(
             self.windows.append,
             own=self.own,
             where=self.where,
             sign_in=self._sign_in,
-            look=self.macos.look,
-            open_settings=self.macos.open_settings,
-            version=lambda: self.macos.version,
-            monotonic=lambda: self.now,
-            # At once: what a look found is there for the next tick.
-            in_a_thread=lambda work: work(),
-            **more,
+            **options,
         )
         return self.walk
 
@@ -414,6 +417,33 @@ def test_the_folders_and_scripts_are_looked_at_only_once_macos_was_asked(
     assert a.macos.opened == [name]
 
 
+def test_a_look_that_was_not_told_to_look_at_the_folders_says_nothing_of_them(
+    tmp_path: Path,
+) -> None:
+    """A row is done by what a person was asked and answered. An answer
+    about the folders in a look that was not told to look at them changes
+    nothing."""
+    macos = _Macos()
+    plain = macos.look
+
+    def says_too_much(
+        what: str, also: Sequence[str] = (), driver: str | None = None
+    ) -> macos_grants.Looked | None:
+        looked = plain(what, also, driver)
+        if looked is None or what != macos_grants.GRANTS:
+            return looked
+        return replace(looked, folders=True, scripts=True)
+
+    a = _A(tmp_path, macos)
+    a.again(look=says_too_much)
+
+    for _look in range(3):
+        a.tick()
+
+    assert [a.rows()[need].button for need in (Need.FOLDERS, Need.SCRIPTS)] == [step.ASK_NOW] * 2
+    assert a.kept()["asked"] == [] and a.kept()["had"] == []
+
+
 @pytest.mark.parametrize(("need", "name"), [(Need.FOLDERS, "folders"), (Need.SCRIPTS, "scripts")])
 def test_a_no_to_macos_question_is_a_switch_the_row_opens(
     tmp_path: Path, need: Need, name: str
@@ -538,6 +568,36 @@ def test_the_picture_is_held_only_while_macos_allows_it_and_shown_only_at_the_en
     a.tick()
     assert a.walk._picture is None
     assert a.rows()[Need.SEE].done == ""
+
+
+def test_each_change_in_what_macos_allows_is_proved_once(tmp_path: Path) -> None:
+    """The proof starts a driver, so it is made when what macOS allows
+    has changed, and not at every look. What macOS takes back and gives
+    again is proved again: Working is said of what was done since."""
+    a = _A(tmp_path)
+    a.tick()
+    a.macos.control = True
+    for _look in range(4):
+        a.tick()
+    assert a.macos.made(macos_grants.PROVE) == 1
+
+    a.macos.see = True
+    for _look in range(4):
+        a.tick()
+    assert a.macos.made(macos_grants.PROVE) == 2
+    assert [a.rows()[need].done for need in (Need.CONTROL, Need.SEE)] == [step.WORKING] * 2
+
+    # Both switched off, and on again.
+    a.macos.control = a.macos.see = False
+    for _look in range(3):
+        a.tick()
+    assert [a.rows()[need].done for need in (Need.CONTROL, Need.SEE)] == ["", ""]
+    assert a.macos.made(macos_grants.PROVE) == 2
+    a.macos.control = a.macos.see = True
+    for _look in range(3):
+        a.tick()
+    assert a.macos.made(macos_grants.PROVE) == 3
+    assert [a.rows()[need].done for need in (Need.CONTROL, Need.SEE)] == [step.WORKING] * 2
 
 
 def test_what_macos_allows_and_the_driver_cant_do_is_allowed_and_not_working(

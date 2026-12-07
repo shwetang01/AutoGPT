@@ -452,20 +452,24 @@ _PRESS = (
     + ' to click (first button of window 1 whose name is "{button}")'
 )
 # A row's button, by what VoiceOver says of it: what it does, and for
-# which row. Anywhere in the window: a row is a group of its own.
+# which row. Two rows can have a button of the same name, and a button
+# asked for by its name is the first of that name.
 _PRESS_SAID = (
     'tell application "System Events" to tell '
     + _PROCESS
+    + ' to click (first button of window 1 whose description is "{said}")'
+)
+# What VoiceOver says of each button of the window, in order: asked of
+# them all at once, which is by their places. (One at a time, out of
+# "entire contents", a button is asked for by its name, and every button
+# of one name answers as the first.)
+_BUTTONS_SAID = (
+    'tell application "System Events" to tell '
+    + _PROCESS
     + """
-    repeat with piece in (entire contents of window 1)
-        try
-            if (role of piece) is "AXButton" and (description of piece) is "{said}" then
-                click piece
-                return "pressed"
-            end if
-        end try
-    end repeat
-    error "no button says {said}"
+    set said to description of every button of window 1
+    set AppleScript's text item delimiters to (character id 30)
+    return said as text
 end tell
 """
 )
@@ -686,6 +690,13 @@ class App:
     def press_said(self, said: str) -> subprocess.CompletedProcess[str]:
         """Press the button VoiceOver says `said` of."""
         return osascript(_PRESS_SAID.format(pid=self.pid(), said=said))
+
+    def buttons_said(self) -> list[str]:
+        """What VoiceOver says of each button of the window, in order."""
+        answer = osascript(_BUTTONS_SAID.format(pid=self.pid()))
+        if answer.returncode != 0:
+            return []
+        return answer.stdout.rstrip("\n").split(ROW)
 
     def step_said(self) -> dict[str, Any]:
         """What the window for what macOS has to allow holds, as the app
@@ -2062,10 +2073,12 @@ def check_the_step(app: App, pictures: Pictures) -> None:
         pid = int(stood.stand_in.read_text(encoding="ascii").strip())
         with Connection(where, pid) as says_it:
             says_it.say(phase="stopped", why="signed_out", signed_in=False)
+            # From a folder that is no Applications folder: the window
+            # says nothing of starting at login.
             first = first_window(
                 stood,
                 pictures,
-                FIRST_WINDOW,
+                FIRST_WINDOW_ELSEWHERE,
                 "19-first-window-before-the-sign-in",
                 "the first window, before Sign in is pressed (a stand-in for the connection)",
             )
@@ -2081,7 +2094,8 @@ def check_the_step(app: App, pictures: Pictures) -> None:
                 f"the browser ({pressed.stderr.strip()!r}, {held})",
             )
             expect(
-                held.get("buttons") == ["Not now"] and held.get("heading") == FIRST_WINDOW[0],
+                held.get("buttons") == ["Not now"]
+                and held.get("heading") == FIRST_WINDOW_ELSEWHERE[0],
                 f"it is the first window still, and Sign in is not offered twice ({held})",
             )
             said, buttons = step_window(
@@ -2091,7 +2105,8 @@ def check_the_step(app: App, pictures: Pictures) -> None:
                 "the same window after Sign in was pressed, while the sign-in is in the browser",
             )
             expect(
-                said == [FIRST_WINDOW[0], SIGNING_IN, *FIRST_WINDOW[2:]] and buttons == ["Not now"],
+                said == [FIRST_WINDOW_ELSEWHERE[0], SIGNING_IN, *FIRST_WINDOW_ELSEWHERE[2:]]
+                and buttons == ["Not now"],
                 f"VoiceOver reads the window as it was, with where the sign-in stands in "
                 f"place of its first sentence ({said}, {buttons})",
             )
@@ -2128,6 +2143,12 @@ def check_the_step(app: App, pictures: Pictures) -> None:
             expect(
                 (said, buttons) == step_expected(held),
                 f"VoiceOver reads the step from its heading down, row by row ({said}, {buttons})",
+            )
+            spoken = stood.buttons_said()[: len(STEP_ROWS)]
+            expect(
+                spoken == [f"Ask now: {name}" for name in STEP_ROWS],
+                f"VoiceOver says of each row's button what it does and for which row "
+                f"({spoken})",
             )
             now = stood.window()
             at = now[0][2] if now and len(now[0]) >= 3 else ""
@@ -2252,20 +2273,29 @@ def check_the_step(app: App, pictures: Pictures) -> None:
                 f"VoiceOver reads the rows that are left ({said}, {buttons})",
             )
 
-            # The folders are allowed, and scripts are answered No.
+            # The folders are allowed, and scripts are answered No. What
+            # macOS says of each is there to be found only once it was
+            # asked: the app must not look before.
+            time.sleep(2 * 2.5)
+            expect(
+                (stood.step_rows()["folders"]["button"], stood.step_rows()["scripts"]["button"])
+                == ("Ask now", "Ask now"),
+                f"with nothing pressed, the two rows stay as they are ({stood.step_rows()})",
+            )
             looks.answer("ask-folders", folders=True)
-            looks.say(folders=True)
-            stood.press_said(f"Ask now: {STEP_ROWS[2]}")
+            pressed = stood.press_said(f"Ask now: {STEP_ROWS[2]}")
             allowed = until(lambda: stood.step_rows()["folders"]["done"] == "Allowed", 30)
             expect(
-                allowed and looks.asked("ask-folders") == 1,
+                pressed.returncode == 0 and allowed and looks.asked("ask-folders") == 1,
                 f"Ask now on the third row has macOS asked for the folders, and the row is "
-                f"done once it allows them ({stood.step_rows().get('folders')})",
+                f"done once it allows them ({pressed.stderr.strip()!r}, "
+                f"{looks.asked('ask-folders')}, {stood.step_rows().get('folders')})",
             )
+            looks.say(folders=True)
             looks.answer("ask-scripts", scripts=False)
-            looks.say(scripts=False)
-            stood.press_said(f"Ask now: {STEP_ROWS[3]}")
+            pressed = stood.press_said(f"Ask now: {STEP_ROWS[3]}")
             refused = until(lambda: stood.step_rows()["scripts"]["button"] == "Open Settings", 30)
+            looks.say(scripts=False)
             row = stood.step_rows()["scripts"]
             expect(
                 refused and "switch on System Events for AutoGPT under Automation" in row["line"],
@@ -2283,12 +2313,12 @@ def check_the_step(app: App, pictures: Pictures) -> None:
                 (said, buttons) == step_expected(held),
                 f"VoiceOver reads the row's switch ({said}, {buttons})",
             )
-            stood.press_said(f"Open Settings: {STEP_ROWS[3]}")
+            pressed = stood.press_said(f"Open Settings: {STEP_ROWS[3]}")
             on_page = until(lambda: settings_page() == SETTINGS_PAGES["scripts"], 60)
             expect(
-                on_page,
+                pressed.returncode == 0 and on_page,
                 f"its button opens System Settings on {SETTINGS_PAGES['scripts']} "
-                f"({settings_page()!r})",
+                f"({pressed.stderr.strip()!r}, {settings_page()!r})",
             )
             osascript(_QUIT_SETTINGS, seconds=30)
 

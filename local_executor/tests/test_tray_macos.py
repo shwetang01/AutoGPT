@@ -3863,6 +3863,8 @@ def test_the_first_window_stays_up_and_becomes_the_step() -> None:
         shell.walk(Shown(asked=waiting), pressed.append)
         assert shell._walk_window is window
         assert [str(button.title()) for button in _buttons(window)] == ["Not now"]
+        # Alone in the window, Not now is still not what Return presses.
+        assert str(_buttons(window)[0].keyEquivalent()) == "\x1b"
         shell._on_pressed(_buttons(window)[0])
         assert pressed == ["Not now"] and question.answer == "Sign in"
 

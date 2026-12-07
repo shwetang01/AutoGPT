@@ -496,7 +496,7 @@ class Walk:
                     proof = self._look(macos_grants.PROVE, (), self._driver)
                     proved = allowed
         finally:
-            self._hand_in(lambda: self._looked(version, looked, proof, proved))
+            self._hand_in(lambda: self._looked(version, looked, proof, proved, also))
 
     def _hand_in(self, came: Callable[[], None]) -> None:
         with self._came:
@@ -514,6 +514,7 @@ class Walk:
         looked: macos_grants.Looked | None,
         proof: macos_grants.Looked | None,
         proved: tuple[bool, bool] | None,
+        also: list[str],
     ) -> None:
         self._looking = False
         if version is not None:
@@ -533,8 +534,9 @@ class Walk:
         found = Found(
             control=control,
             see=see,
-            folders=now(looked.folders, was.folders),
-            scripts=now(looked.scripts, was.scripts),
+            # Of these two, only what the look was told to look at.
+            folders=now(looked.folders if macos_grants.FOLDERS in also else None, was.folders),
+            scripts=now(looked.scripts if macos_grants.SCRIPTS in also else None, was.scripts),
             # What was done to check stands for as long as macOS allows it.
             read_a_window=was.read_a_window and control,
             took_a_picture=was.took_a_picture and see,
@@ -552,10 +554,11 @@ class Walk:
             if self.found is not None and self.up:
                 # A switch was turned: someone is at this Mac.
                 self._touched = self._monotonic()
-            if not (control and see):
-                # What macOS no longer allows is proved again once it does.
-                self._proved = None
             self._nudge(control and see)
+        if not (control or see):
+            # Nothing to prove, and nothing proved: what macOS allows
+            # again later is checked again by doing it.
+            self._proved = None
         self.found = found
         self._had()
 

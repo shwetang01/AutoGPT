@@ -96,7 +96,9 @@ LOGO_POINTS = 64.0
 # the picture of the screen is drawn, in points.
 STEP_WIDTH = 480.0
 STEP_MARGIN = 28.0
-STEP_SIDE = 124.0
+STEP_SIDE = 116.0
+# How large a row's picture is drawn, in points.
+STEP_SYMBOL_POINTS = 17.0
 PICTURE_POINTS = 132.0
 # The mark on the icon for something to look at, by macOS's name for it,
 # and its size in the icon's corner.
@@ -971,10 +973,12 @@ class MacShell:
             button.setIdentifier_(title)
             button.setControlSize_(appkit.NSControlSizeLarge)
             # Return presses the first, and Escape the last of several.
-            if place == 0:
-                button.setKeyEquivalent_("\r")
-            elif place == len(asked.buttons) - 1:
+            # Not now is never what Return presses, also where it is the
+            # only button (while the Mac signs in).
+            if title == model.NOT_NOW or (place and place == len(asked.buttons) - 1):
                 button.setKeyEquivalent_("\x1b")
+            elif place == 0:
+                button.setKeyEquivalent_("\r")
             button.setTranslatesAutoresizingMaskIntoConstraints_(False)
             button.widthAnchor().constraintEqualToConstant_(inner).setActive_(True)
             stack.addArrangedSubview_(button)
@@ -1081,6 +1085,10 @@ class MacShell:
             STEP_SYMBOLS[row.need], None
         )
         if symbol is not None:
+            larger = appkit.NSImageSymbolConfiguration.configurationWithPointSize_weight_(
+                STEP_SYMBOL_POINTS, appkit.NSFontWeightRegular
+            )
+            symbol = symbol.imageWithSymbolConfiguration_(larger) or symbol
             picture = appkit.NSImageView.imageViewWithImage_(symbol)
             picture.setContentTintColor_(appkit.NSColor.labelColor())
             self._sized(picture, picture_width, picture_width)
